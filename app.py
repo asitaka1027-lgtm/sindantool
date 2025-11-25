@@ -1,4 +1,7 @@
+import math
+
 import streamlit as st
+
 
 # -------------------------
 # 共通ヘルパー
@@ -30,6 +33,135 @@ def decide_plan(min_score: int, motivation: int):
     return "Aプラン"
 
 
+def parse_int(value: str, default: int = 0) -> int:
+    """
+    金額などの入力を安全に int に変換（カンマ・空白対応）
+    """
+    if value is None:
+        return default
+    try:
+        s = str(value).replace(",", "").strip()
+        if s == "":
+            return default
+        return int(s)
+    except Exception:
+        return default
+
+
+def render_roi_block(
+    business_label: str,
+    current_monthly_sales: str,
+    expected_uplift_pct: int,
+    profit_margin_pct: int,
+    initial_investment: str,
+    monthly_tool_cost: str,
+    current_ad_cost: str,
+    current_system_cost: str,
+):
+    """
+    概算の投資回収シミュレーション表示
+    ※「今払っている広告費＋システム代」と「新DX導入後の費用」を比較しつつ、
+      今の状態と比べた利益の増加イメージを出す
+    """
+    sales = parse_int(current_monthly_sales, 0)
+    init_cost = parse_int(initial_investment, 0)
+    monthly_cost = parse_int(monthly_tool_cost, 0)
+    current_ad = parse_int(current_ad_cost, 0)
+    current_sys = parse_int(current_system_cost, 0)
+    current_total_cost = current_ad + current_sys
+
+    st.markdown("### ■ 投資回収と売上インパクト（概算）")
+    st.caption(
+        "※ここでの試算は、あくまで入力内容に基づく概算イメージです。"
+        " 実際の結果を保証するものではありません。"
+    )
+
+    # 売上・粗利の試算に必要な数字が入っていない場合は軽く案内
+    if sales <= 0 or expected_uplift_pct <= 0 or profit_margin_pct <= 0:
+        st.info(
+            "月商・売上アップ率・粗利率が未入力（もしくは0）なため、"
+            "売上インパクトの概算シミュレーションは表示を簡略化しています。"
+            "ざっくりでいいので値を入れてもらうと、回収目安が見えるようになります。"
+        )
+    else:
+        monthly_sales_uplift = sales * expected_uplift_pct / 100
+        monthly_gross_profit_uplift = monthly_sales_uplift * profit_margin_pct / 100
+
+        st.write(
+            f"- 現在の月商（{business_label}全体）：**{sales:,.0f}円**（入力値）  \n"
+            f"- 予約DX導入後の売上アップ想定：**+{expected_uplift_pct}%**  \n"
+            f"- 粗利率（利益率）のイメージ：**{profit_margin_pct}%**"
+        )
+
+        st.write(
+            f"- 月あたりの売上増加分（概算）：**{monthly_sales_uplift:,.0f}円**  \n"
+            f"- 月あたりの“粗利ベース”増加分（概算）：**{monthly_gross_profit_uplift:,.0f}円**"
+        )
+
+    # 現在の固定コストと、新DX導入後の月額の比較
+    st.markdown("#### ■ 現在のコストと新DXプランの比較（概算）")
+
+    if current_total_cost > 0:
+        st.write(
+            f"- 現在の広告費（月額合計）：**{current_ad:,.0f}円**  \n"
+            f"- 現在のシステム代（月額合計）：**{current_sys:,.0f}円**  \n"
+            f"- 現在の広告＋システム合計：**{current_total_cost:,.0f}円**"
+        )
+    else:
+        st.write(
+            "- 現在の広告費・システム代は **0円（または未入力）** として扱っています。  \n"
+            "  ※ホットペッパーやポータルサイト、予約システム費用などを入れておくと比較が分かりやすくなります。"
+        )
+
+    st.write(f"- 予約DX導入後の想定月額費用：**{monthly_cost:,.0f}円**")
+
+    cost_diff = monthly_cost - current_total_cost  # 新DX − 現在
+    if cost_diff > 0:
+        st.write(f"- 月額費用は **今より {cost_diff:,.0f}円 高くなる** イメージです。")
+    elif cost_diff < 0:
+        st.write(f"- 月額費用は **今より {abs(cost_diff):,.0f}円 安くなる** イメージです。")
+    else:
+        st.write("- 月額費用は **今と同じくらい** のイメージです。")
+
+    # 「今と比べて利益がいくら増えそうか」を概算
+    # ※売上インパクトが計算できている場合のみ
+    if sales > 0 and expected_uplift_pct > 0 and profit_margin_pct > 0:
+        monthly_sales_uplift = sales * expected_uplift_pct / 100
+        monthly_gross_profit_uplift = monthly_sales_uplift * profit_margin_pct / 100
+
+        # 今と比べた純増利益 = 粗利の増加 −（新DXの月額 − 現在の広告＋システム）
+        net_monthly_profit_change = monthly_gross_profit_uplift - cost_diff
+
+        st.markdown("#### ■ 今の状態と比べた利益インパクト（概算）")
+        st.write(
+            f"- 粗利ベースの増加分：**+{monthly_gross_profit_uplift:,.0f}円 / 月**  \n"
+            f"- コスト差分（新DX − 現在）：**{cost_diff:,.0f}円 / 月**  \n"
+            f"- 今の状態と比べた“実質の利益の増減”：**{net_monthly_profit_change:,.0f}円 / 月**"
+        )
+
+        # 初期費用の回収目安（月数）
+        if net_monthly_profit_change > 0 and init_cost > 0:
+            payback_months = init_cost / net_monthly_profit_change
+            payback_months_ceil = math.ceil(payback_months)
+            st.write(
+                f"- 初期費用 **{init_cost:,.0f}円** は、"
+                f"このペースが続くと **約{payback_months_ceil}ヶ月** 分の増加利益で回収できる計算です。"
+            )
+        elif init_cost > 0 and net_monthly_profit_change <= 0:
+            st.write(
+                "- 現状の入力だと、『利益の純増』がプラスにならないため、"
+                "初期費用の回収期間を算出できません。  \n"
+                "  → 売上アップ率や粗利率、費用感の入力を見直すとイメージが変わる可能性があります。"
+            )
+        else:
+            st.write("- 初期費用が0円（もしくは未入力）のため、回収期間は算出していません。")
+
+    st.caption(
+        "※あくまで『このくらいの手応えが出れば、だいたい何ヶ月くらいで回収できそうか』を把握するための目安です。"
+        " 実際には季節要因・客層・競合状況などにより大きく上下します。"
+    )
+
+
 # -------------------------
 # 飲食店向けツール
 # -------------------------
@@ -43,7 +175,7 @@ def render_restaurant_tool():
         shop_name = st.text_input("店舗名（任意）")
         gyotai = st.text_input("業態（例：居酒屋、イタリアン、ラーメンなど）")
         seats = st.text_input("席数（例：24席）")
-        unit_price = st.text_input("平均客単価（例：3,500円）")
+        unit_price = st.text_input("平均客単価（例：3500）")
         reserve_ratio = st.selectbox(
             "予約比率（予約：飛び込みの感覚）",
             ["ほぼ予約", "予約が多め", "半々くらい", "飛び込みが多め", "ほぼ飛び込み"],
@@ -83,6 +215,41 @@ def render_restaurant_tool():
             min_value=0,
             max_value=10,
             value=7,
+        )
+
+        st.subheader("⑦ 投資と売上イメージ（任意・ざっくりでOK）")
+        current_monthly_sales = st.text_input(
+            "現在のおおよその月商（例：1500000）", value=""
+        )
+        expected_uplift_pct = st.slider(
+            "予約DX導入で、どのくらい売上アップしそうか（感覚値）",
+            min_value=0,
+            max_value=100,
+            value=10,
+        )
+        profit_margin_pct = st.slider(
+            "ざっくりの粗利率（利益率）のイメージ（例：原価が高めなら40〜50％、居酒屋なら60％前後など）",
+            min_value=10,
+            max_value=90,
+            value=60,
+        )
+        initial_investment = st.text_input(
+            "想定している初期導入費用の合計（円）※A/Bプランなどをまとめた金額イメージ",
+            value="300000",
+        )
+        monthly_tool_cost = st.text_input(
+            "予約DX導入後の想定月額費用の合計（円）※システム利用料など",
+            value="20000",
+        )
+
+        st.subheader("⑧ 現在の広告費・システム代（任意）")
+        current_ad_cost = st.text_input(
+            "現在使っている広告費（月額合計・例：ホットペッパー、Instagram広告など）",
+            value="",
+        )
+        current_system_cost = st.text_input(
+            "現在使っている予約／顧客管理システム等の月額費用合計",
+            value="",
         )
 
         st.markdown("---")
@@ -156,6 +323,7 @@ def render_restaurant_tool():
     st.markdown("## 【診断サマリ（飲食店向け）】")
 
     st.markdown("### ■ 店舗情報")
+    st.write(f"店舗名：{shop_name or '（未入力）'}")
     st.write(f"業態：{gyotai or '（未入力）'}")
     st.write(f"席数・平均単価：{seats or '（未入力）'} / {unit_price or '（未入力）'}")
     st.write(f"予約比率（予約：飛び込みの感覚）：{reserve_ratio}")
@@ -218,6 +386,18 @@ def render_restaurant_tool():
             "  - きれいな写真と口コミが積み重なることで、単価アップや“ちょっといいお店”ポジションも狙いやすくなる"
         )
 
+    # ROIブロック
+    render_roi_block(
+        business_label="飲食店",
+        current_monthly_sales=current_monthly_sales,
+        expected_uplift_pct=expected_uplift_pct,
+        profit_margin_pct=profit_margin_pct,
+        initial_investment=initial_investment,
+        monthly_tool_cost=monthly_tool_cost,
+        current_ad_cost=current_ad_cost,
+        current_system_cost=current_system_cost,
+    )
+
     st.markdown("### ■ 次のアクション案")
 
     st.write("**すぐにやると良いこと（オーナー自身でできること）**")
@@ -252,7 +432,7 @@ def render_salon_tool():
         salon_type = st.text_input("種別（美容室／ネイル／まつエク／エステ／整体など）")
         seats_beds = st.text_input("席数／ベッド数（例：セット面3席、ベッド2台など）")
         staff_count = st.text_input("スタッフ人数（例：3名）")
-        unit_price = st.text_input("客単価の目安（例：8,000円）")
+        unit_price = st.text_input("客単価の目安（例：8000）")
         daily_visits = st.text_input("1日の来店数の目安（例：8〜10名）")
 
         st.subheader("② 予約の入り口")
@@ -295,6 +475,41 @@ def render_salon_tool():
             min_value=0,
             max_value=10,
             value=8,
+        )
+
+        st.subheader("⑧ 投資と売上イメージ（任意・ざっくりでOK）")
+        current_monthly_sales = st.text_input(
+            "現在のおおよその月商（例：2000000）", value=""
+        )
+        expected_uplift_pct = st.slider(
+            "予約DX導入で、どのくらい売上アップしそうか（感覚値）",
+            min_value=0,
+            max_value=100,
+            value=15,
+        )
+        profit_margin_pct = st.slider(
+            "ざっくりの粗利率（利益率）のイメージ（例：材料費が高めなら40〜50％など）",
+            min_value=10,
+            max_value=90,
+            value=55,
+        )
+        initial_investment = st.text_input(
+            "想定している初期導入費用の合計（円）※A/Bプランなどをまとめた金額イメージ",
+            value="400000",
+        )
+        monthly_tool_cost = st.text_input(
+            "予約DX導入後の想定月額費用の合計（円）※システム利用料など",
+            value="25000",
+        )
+
+        st.subheader("⑨ 現在の広告費・システム代（任意）")
+        current_ad_cost = st.text_input(
+            "現在使っている広告費（月額合計・例：ホットペッパー、Instagram広告など）",
+            value="",
+        )
+        current_system_cost = st.text_input(
+            "現在使っている予約／顧客管理システム等の月額費用合計",
+            value="",
         )
 
         st.markdown("---")
@@ -378,6 +593,7 @@ def render_salon_tool():
     st.markdown("## 【診断サマリ（サロン向け）】")
 
     st.markdown("### ■ サロン情報")
+    st.write(f"サロン名：{salon_name or '（未入力）'}")
     st.write(f"種別：{salon_type or '（未入力）'}")
     st.write(
         f"席数／ベッド数・スタッフ人数：{seats_beds or '（未入力）'} / {staff_count or '（未入力）'}"
@@ -452,6 +668,18 @@ def render_salon_tool():
             "- 特に、ホットペッパー以外の導線を育てたい場合は、Bプランレベルで一気に土台を作る方が近道です。"
         )
 
+    # ROIブロック
+    render_roi_block(
+        business_label="サロン",
+        current_monthly_sales=current_monthly_sales,
+        expected_uplift_pct=expected_uplift_pct,
+        profit_margin_pct=profit_margin_pct,
+        initial_investment=initial_investment,
+        monthly_tool_cost=monthly_tool_cost,
+        current_ad_cost=current_ad_cost,
+        current_system_cost=current_system_cost,
+    )
+
     st.markdown("### ■ 次のアクション案")
 
     st.write("**オーナー自身で今すぐできること 3つ**")
@@ -477,7 +705,7 @@ def render_salon_tool():
 # -------------------------
 def main():
     st.set_page_config(page_title="予約DX 無料診断ツール", layout="wide")
-    st.title("宮城・東北エリア向け 予約DX 無料診断ツール（簡易版）")
+    st.title("宮城・東北エリア向け 予約DX 無料診断ツール（概算シミュレーション付き）")
 
     st.sidebar.title("診断タイプ")
     mode = st.sidebar.radio(
